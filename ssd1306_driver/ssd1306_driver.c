@@ -209,7 +209,7 @@ extern void *allocate_dumb(my_heap_t *heap, size_t size);
 
 i2c_packet_t *ssd1306_i2c_packet;
 
-uint8_t ssd1306_heap[SSD1306_FB_BYTES + 128U]
+uint8_t ssd1306_heap[SSD1306_FB_BYTES + 256U]
     __attribute__((aligned(8))) = {0};
 
 my_heap_t my_heap = {
@@ -236,14 +236,15 @@ static void ssd1306_send_command(uint8_t command) {
   send_playload(&ssd1306_i2c_packet);
 }
 
-static void send_data() {
+void ssd1306_update(void) {
+  ssd1306_send_command(0x21); ssd1306_send_command(0);  ssd1306_send_command(127); // columns
+  ssd1306_send_command(0x22); ssd1306_send_command(0);  ssd1306_send_command(7);   // pages
 
-  ssd1306_i2c_packet->playload = frame_buffer;
-
-  ssd1306_i2c_packet->playload_len = SSD1306_WIDTH * SSD1306_HEIGHT + 1;
-
+  ssd1306_i2c_packet->playload     = frame_buffer;
+  ssd1306_i2c_packet->playload_len = SSD1306_FB_BYTES + 1;   // 1024 + control byte
   send_playload(&ssd1306_i2c_packet);
 }
+
 
 static void initial_command() {
     
@@ -279,17 +280,20 @@ static void initial_command() {
 }
 
 void start_ssd1306(void) {
-  ssd1306_i2c_packet = allocate_dumb(&my_heap, sizeof(i2c_packet_t)); 
+  for (volatile uint32_t i = 0; i < 1000000; i++);           // power-up delay for the OLED
 
-  frame_buffer = allocate_dumb(&my_heap, SSD1306_WIDTH * SSD1306_HEIGHT + 1);
+  ssd1306_i2c_packet = allocate_dumb(&my_heap, sizeof(i2c_packet_t));
+
+  frame_buffer = allocate_dumb(&my_heap, SSD1306_FB_BYTES + 1);   // +1 for 0x40
   frame_buffer[0] = DATA;
 
-  command_playload = allocate_dumb(&my_heap, 2 * sizeof(uint8_t));
+  command_playload = allocate_dumb(&my_heap, 2);
   command_playload[0] = COMMAND;
 
-  ssd1306_i2c_packet->address =  SSD1306_ADRESS;
-  
+  ssd1306_i2c_packet->address = SSD1306_ADRESS;               // 0x3C
+
   init_i2c();
+  initial_command();
 }
 
 void horizontale_flip(uint8_t direction){
@@ -330,7 +334,7 @@ void ssd1306_draw_pixel(uint8_t x, uint8_t y, int color){
       frame_buffer[index+1] &= ~(1 << bit);
 }
 
-void ssd1306_clear_fb(void) { my_memset(frame_buffer, 0x00, sizeof(frame_buffer)); }
+void ssd1306_clear_fb(void) { my_memset(frame_buffer+1, 0x00, SSD1306_FB_BYTES); }
 
 
 void ssd1306_draw_horizental_line(uint8_t x, uint8_t y, uint8_t length, uint8_t thikness,
@@ -357,7 +361,7 @@ void ssd1306_draw_rectangle_empty(uint8_t x, uint8_t y, uint8_t hight, uint8_t w
     if (i == 0) {
       ssd1306_draw_horizental_line(x, y, width, 1, 1);
     } else if (i == hight - 1) {
-      ssd1306_draw_horizental_line(x, y + hight, width, 1, 1);
+      ssd1306_draw_horizental_line(x, y + hight - 1, width, 1, 1);
     } else {
       for (int j = 0; j < width; j++) {
         ssd1306_draw_pixel(x + j, y + i, (j == 0 || j == width - 1) ? 1 : 0);
